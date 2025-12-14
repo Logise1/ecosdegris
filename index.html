@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ecos de Gris - Director's Cut</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Lora:ital,wght@0,400;0,500;1,400&family=Montserrat:wght@200;300;400&display=swap');
+
+        :root {
+            --bg-overlay: rgba(0, 0, 0, 0.75);
+        }
+
+        body {
+            font-family: 'Lora', serif;
+            background-color: #000;
+            color: #e5e5e5;
+            overflow: hidden; /* Evitar scroll durante cinemáticas */
+            height: 100vh;
+        }
+
+        /* --- SISTEMA DE FONDOS --- */
+        .bg-layer {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-size: cover;
+            background-position: center;
+            transition: opacity 1.5s ease-in-out, transform 10s ease-out;
+            z-index: -2;
+            opacity: 0;
+            transform: scale(1.1);
+        }
+
+        .bg-layer.active {
+            opacity: 0.6; /* Oscurecido para legibilidad */
+            transform: scale(1);
+        }
+
+        .noise-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAABZJREFUeNpi2r9//38gYGAEESAAEGAAasgJOgzOKCoAAAAASUVORK5CYII=');
+            opacity: 0.08;
+            pointer-events: none;
+            z-index: -1;
+        }
+
+        /* --- CUTSCENE / CINEMÁTICA --- */
+        #cutscene-overlay {
+            position: fixed;
+            inset: 0;
+            background-color: black;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 1s ease;
+        }
+        
+        #cutscene-overlay.playing {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .cutscene-text {
+            font-family: 'Cinzel', serif;
+            font-size: 1.5rem;
+            letter-spacing: 0.2em;
+            color: #fff;
+            text-align: center;
+            max-width: 80%;
+            opacity: 0;
+            transform: translateY(20px);
+            transition: all 1s ease;
+        }
+        
+        .cutscene-text.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* --- UI PRINCIPAL --- */
+        .glass-panel {
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Input de Nombre */
+        .name-input {
+            border: none;
+            border-bottom: 1px solid rgba(255,255,255,0.3);
+            background: transparent;
+            color: white;
+            text-align: center;
+            font-family: 'Cinzel', serif;
+            font-size: 1.5rem;
+            outline: none;
+            padding-bottom: 0.5rem;
+            transition: border-color 0.3s;
+        }
+        .name-input:focus {
+            border-color: white;
+        }
+
+        /* Botones de Opción */
+        .option-btn {
+            position: relative;
+            background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.03) 50%, transparent 100%);
+            border: 1px solid rgba(255,255,255,0.1);
+            transition: all 0.4s ease;
+        }
+        .option-btn:hover {
+            background: rgba(255,255,255,0.1);
+            border-color: rgba(255,255,255,0.3);
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5);
+        }
+        
+        /* Cursor de máquina de escribir */
+        .cursor::after {
+            content: '|';
+            animation: blink 1s infinite;
+        }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+        /* Grid de Finales */
+        .ending-badge {
+            transition: all 0.3s ease;
+            filter: grayscale(100%);
+            opacity: 0.4;
+        }
+        .ending-badge.unlocked {
+            filter: grayscale(0%);
+            opacity: 1;
+            background: rgba(255,255,255,0.1);
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        /* Scroll oculto */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="flex flex-col">
+
+    <!-- Capas de Fondo -->
+    <div id="bg-back" class="bg-layer"></div>
+    <div id="bg-front" class="bg-layer active"></div>
+    <div class="noise-overlay"></div>
+
+    <!-- Capa de Cinemática -->
+    <div id="cutscene-overlay">
+        <div id="cutscene-text-container" class="cutscene-text"></div>
+    </div>
+
+    <!-- Pantalla de Nombre (Modal Inicial) -->
+    <div id="name-modal" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black transition-opacity duration-1000">
+        <div class="text-center space-y-8 animate-in fade-in zoom-in duration-1000">
+            <h1 class="text-3xl md:text-5xl font-serif text-gray-400 tracking-widest opacity-80 mb-12">ECOS DE GRIS</h1>
+            
+            <div class="space-y-2">
+                <p class="text-xs uppercase tracking-[0.4em] text-gray-500 mb-4">Introduce tu designación</p>
+                <input type="text" id="player-name-input" placeholder="..." class="name-input w-64" autocomplete="off" onkeypress="handleEnter(event)">
+            </div>
+
+            <button onclick="submitName()" class="group relative px-8 py-3 overflow-hidden rounded-full border border-gray-700 hover:border-gray-500 transition-colors mt-8">
+                <span class="relative z-10 text-xs font-sans uppercase tracking-[0.3em] text-gray-400 group-hover:text-white transition-colors">Despertar</span>
+                <div class="absolute inset-0 bg-gray-800 transform scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-500"></div>
+            </button>
+        </div>
+    </div>
+
+    <!-- UI del Juego Principal -->
+    <main id="game-ui" class="flex-grow flex flex-col items-center justify-center p-4 md:p-8 relative z-10 opacity-0 transition-opacity duration-1000 h-full">
+        
+        <div class="w-full max-w-3xl glass-panel rounded-lg p-8 md:p-12 relative flex flex-col max-h-[90vh]">
+            
+            <!-- Header sutil -->
+            <div class="absolute top-4 left-0 w-full flex justify-between px-8 opacity-30 text-[10px] font-mono uppercase tracking-widest pointer-events-none">
+                <span>Sesión: <span id="session-name">...</span></span>
+                <span>Estado: <span id="session-status">Inestable</span></span>
+            </div>
+
+            <!-- Área de Texto con Scroll si es necesario -->
+            <div class="flex-grow flex flex-col justify-center my-6 overflow-y-auto no-scrollbar">
+                <p id="story-text" class="text-lg md:text-2xl leading-relaxed text-gray-100 tracking-wide font-serif min-h-[100px]"></p>
+                
+                <!-- Contenedor del Final -->
+                <div id="ending-display" class="hidden mt-8 pt-8 border-t border-gray-700/50 text-center animate-pulse">
+                    <p class="text-xs uppercase tracking-[0.5em] text-red-400 mb-3 font-sans">Desenlace</p>
+                    <h2 id="ending-title" class="text-xl md:text-3xl text-gray-300 font-serif italic"></h2>
+                </div>
+            </div>
+
+            <!-- Opciones -->
+            <div id="options-container" class="grid gap-3 mt-auto pt-6 border-t border-gray-700/30">
+                <!-- Botones generados dinámicamente -->
+            </div>
+        </div>
+
+        <!-- Barra de progreso de finales -->
+        <div class="mt-4 flex gap-2 opacity-50 hover:opacity-100 transition-opacity duration-300">
+            <div id="endings-mini-grid" class="flex gap-1"></div>
+        </div>
+    </main>
+
+    <!-- Modal de Galería de Finales (Hidden by default) -->
+    <div id="gallery-modal" class="fixed inset-0 z-40 bg-black/95 backdrop-blur-xl hidden flex flex-col items-center justify-center p-8">
+        <h2 class="text-2xl font-serif text-gray-400 mb-8 tracking-widest">MEMORIA RESIDUAL</h2>
+        <div id="endings-grid" class="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl w-full"></div>
+        <button onclick="toggleGallery()" class="mt-12 text-xs uppercase tracking-widest hover:text-white text-gray-500 transition-colors">Cerrar Archivos</button>
+        <button onclick="resetProgress()" class="mt-4 text-[10px] uppercase tracking-widest text-red-900 hover:text-red-500 transition-colors">Formatear Memoria</button>
+    </div>
+
+    <!-- Botón flotante para abrir galería -->
+    <button onclick="toggleGallery()" class="fixed bottom-6 right-6 z-30 opacity-40 hover:opacity-100 transition-opacity text-[10px] uppercase tracking-[0.2em]">
+        Ver Recuerdos
+    </button>
+
+    <script>
+        /* --- CONFIGURACIÓN DE IMÁGENES (Pollinations Prompts) --- */
+        // He traducido las descripciones a inglés para mejor generación de imágenes
+        const IMAGES = {
+            bedroom: 'dark gloomy gray bedroom, messy bed, depressive atmosphere, cinematic lighting, hyperrealistic, lonely',
+            mirror: 'dimly lit bathroom mirror reflection, shadowy figure, psychological horror style, gloom, dark tones',
+            ceiling: 'cracked ceiling texture, gray concrete, minimal, depressing, abstract details',
+            phone: 'smartphone glowing in dark room, blue light, lonely atmosphere, cinematic, hands holding phone',
+            water: 'dark water flowing from faucet, bathroom sink, cold tones, moody, macro photography, sadness',
+            shards: 'broken mirror glass shards on floor, sharp, danger, blood drop, dramatic lighting, monochrome',
+            street: 'empty city street, thick fog, brutalist concrete buildings, dystopian, silent hill vibe, gray',
+            blood: 'abstract red color field, blood texture, artistic, intense, warm color in darkness',
+            void: 'absolute black void, nothingness, minimal, darkness, emptiness',
+            isolation: 'lonely person sitting on floor in empty room, hugging knees, silhouette, depressive art, wide shot'
+        };
+
+        const getUrl = (prompt) => {
+            const encodedPrompt = encodeURIComponent(prompt);
+            return `https://image.pollinations.ai/prompt/${encodedPrompt}?width=1920&height=1080&enhance=true&seed=42&nologo=true`;
+        };
+
+        /* --- HISTORIA --- */
+        const story = {
+            start: {
+                text: "Te despiertas. Son las 3:00 AM o tal vez las 3:00 PM. La luz es de un gris idéntico. El silencio pesa sobre el pecho de {NAME}.",
+                bg: IMAGES.bedroom,
+                options: [
+                    { text: "Intentar levantarse", next: "mirror" },
+                    { text: "Cerrar los ojos de nuevo", next: "bed" }
+                ]
+            },
+            bed: {
+                text: "El colchón te atrapa. {NAME} recuerda errores de hace cinco años. Errores que nadie más recuerda, pero que aquí son gigantes.",
+                bg: IMAGES.bedroom,
+                options: [
+                    { text: "Mirar el techo", next: "ceiling" },
+                    { text: "Revisar el teléfono", next: "phone" }
+                ]
+            },
+            mirror: {
+                text: "El baño está helado. En el espejo, alguien con tus ojos te devuelve una mirada vacía. ¿Es ese {NAME}? Parece un extraño.",
+                bg: IMAGES.mirror,
+                options: [
+                    { text: "Lavarse la cara", next: "water" },
+                    { text: "Romper el espejo", next: "shards" }
+                ]
+            },
+            ceiling: {
+                text: "La grieta en el techo tiene forma de mapa. Un mapa hacia ningún lugar. Te preguntas si desaparecer ahora mismo haría algún ruido.",
+                bg: IMAGES.ceiling,
+                options: [
+                    { text: "Llorar en silencio", next: "tears" },
+                    { text: "No sentir nada", next: "numb" }
+                ]
+            },
+            phone: {
+                text: "Pantalla encendida. Luz azul hiriente. Cero mensajes para {NAME}. El mundo exterior ha olvidado que existes.",
+                bg: IMAGES.phone,
+                options: [
+                    { text: "Escribir 'Ayuda'", next: "text_nobody" },
+                    { text: "Apagarlo para siempre", next: "darkness" }
+                ]
+            },
+            water: {
+                text: "El agua helada no limpia nada. Solo entumece la piel. Gotas caen al desagüe, como segundos perdidos de tu vida.",
+                bg: IMAGES.water,
+                options: [
+                    { text: "Salir a la calle", next: "outside" },
+                    { text: "Volver a la cama", next: "loop_start" }
+                ]
+            },
+            shards: {
+                text: "Golpeas. El cristal estalla sin sonido. Tu reflejo se fragmenta en mil versiones de {NAME}, todas rotas. La sangre gotea lentamente.",
+                bg: IMAGES.shards,
+                cutscene: "7 Años de mala suerte... \nO quizás una vida entera.",
+                options: [
+                    { text: "Vendar la herida", next: "bandages" },
+                    { text: "Mirar la sangre", next: "red_end" }
+                ]
+            },
+            text_nobody: {
+                text: "Escribes. Borras. Escribes. Borras. Nadie va a leer esto. El cursor parpadea como un latido moribundo.",
+                bg: IMAGES.phone,
+                options: [
+                    { text: "Lanzar el teléfono", next: "break_phone" },
+                    { text: "Dormir", next: "bed" }
+                ]
+            },
+            outside: {
+                text: "La calle es un océano de niebla. Edificios grises como lápidas. No hay nadie, {NAME}. Solo tú y el eco de tus pasos.",
+                bg: IMAGES.street,
+                cutscene: "El mundo exterior \nes tan vacío como el interior.",
+                options: [
+                    { text: "Caminar hacia la niebla", next: "fog_end" },
+                    { text: "Gritar", next: "scream" }
+                ]
+            },
+            loop_start: {
+                text: "La gravedad gana. Vuelves al inicio. Mañana será diferente, mientes. Cierras los ojos.",
+                bg: IMAGES.bedroom,
+                options: [
+                    { text: "Despertar", next: "start" }
+                ]
+            },
+            
+            // --- FINALES CON CUTSCENES ---
+            darkness: {
+                text: "Click. La pantalla se apaga. La oscuridad es absoluta y reconfortante. Ya no hace falta ser nadie.",
+                bg: IMAGES.void,
+                cutscene: "Desconexión completa.",
+                ending: "Final 1: El Vacío Digital",
+                id: 1,
+                options: []
+            },
+            tears: {
+                text: "Te vacías en el colchón. El llanto cesa, pero la tristeza se solidifica. Te conviertes en parte de la cama.",
+                bg: IMAGES.bedroom,
+                cutscene: "La erosión del alma \nes un proceso lento.",
+                ending: "Final 2: Erosión Hidráulica",
+                id: 2,
+                options: []
+            },
+            numb: {
+                text: "Eliges la piedra. No sientes frío, ni hambre, ni dolor. {NAME} es ahora una estatua en una habitación cerrada.",
+                bg: IMAGES.ceiling,
+                cutscene: "La anestesia \nes la muerte en vida.",
+                ending: "Final 3: Rigor Mortis Emocional",
+                id: 3,
+                options: []
+            },
+            red_end: {
+                text: "El rojo es cálido. Es el único color real. Mientras la visión se nubla, sientes una extraña paz. Adiós, {NAME}.",
+                bg: IMAGES.blood,
+                cutscene: "Un poco de color \nen un mundo gris.",
+                ending: "Final 4: Cromatismo Final",
+                id: 4,
+                options: []
+            },
+            fog_end: {
+                text: "Caminas días enteros. La niebla nunca termina. Has escapado de la habitación, pero el laberinto va contigo.",
+                bg: IMAGES.street,
+                cutscene: "No hay salida \nsi el muro está en tu mente.",
+                ending: "Final 5: Perdido en la Bruma",
+                id: 5,
+                options: []
+            },
+            scream: {
+                text: "Abres la boca para gritar, pero el aire no vibra. Eres cine mudo. El universo te ha puesto en 'Mute'.",
+                bg: IMAGES.street,
+                cutscene: "Un grito sordo \nes el más fuerte de todos.",
+                ending: "Final 6: Frecuencia Cero",
+                id: 6,
+                options: []
+            },
+            bandages: {
+                text: "Sobrevives hoy. La herida sanará, dejando una cicatriz más. Mañana, {NAME} volverá a despertar.",
+                bg: IMAGES.shards,
+                cutscene: "Sobrevivir \nno es lo mismo que vivir.",
+                ending: "Final 7: Cicatrices Cíclicas", // Pseudo-final que permite reiniciar
+                id: 7,
+                options: [{ text: "Reiniciar Ciclo", next: "start" }]
+            },
+            break_phone: {
+                text: "El dispositivo estalla. Estás aislado. Solo. Perfecto. Te abrazas las rodillas en la oscuridad.",
+                bg: IMAGES.isolation,
+                cutscene: "Aislamiento analógico \nrestaurado.",
+                ending: "Final 8: Modo Avión Eterno",
+                id: 8,
+                options: []
+            }
+        };
+
+        /* --- ESTADO DEL JUEGO --- */
+        let playerName = "...";
+        let typingInterval;
+        let unlockedEndings = JSON.parse(localStorage.getItem('ecos_unlocked_endings')) || [];
+
+        /* --- ELEMENTOS DOM --- */
+        const els = {
+            bgFront: document.getElementById('bg-front'),
+            bgBack: document.getElementById('bg-back'),
+            storyText: document.getElementById('story-text'),
+            optionsContainer: document.getElementById('options-container'),
+            endingDisplay: document.getElementById('ending-display'),
+            endingTitle: document.getElementById('ending-title'),
+            cutsceneOverlay: document.getElementById('cutscene-overlay'),
+            cutsceneText: document.getElementById('cutscene-text-container'),
+            sessionName: document.getElementById('session-name'),
+            galleryModal: document.getElementById('gallery-modal'),
+            endingsGrid: document.getElementById('endings-grid'),
+            miniGrid: document.getElementById('endings-mini-grid'),
+            gameUi: document.getElementById('game-ui'),
+            nameModal: document.getElementById('name-modal'),
+            input: document.getElementById('player-name-input')
+        };
+
+        /* --- INICIO --- */
+        window.onload = () => {
+            els.input.focus();
+            // Cargar imagen inicial del background
+            els.bgFront.style.backgroundImage = `url('${getUrl(IMAGES.bedroom)}')`;
+        };
+
+        function handleEnter(e) {
+            if (e.key === 'Enter') submitName();
+        }
+
+        function submitName() {
+            playerName = els.input.value.trim() || "...";
+            els.sessionName.innerText = playerName;
+            els.nameModal.classList.add('opacity-0', 'pointer-events-none');
+            
+            setTimeout(() => {
+                els.nameModal.style.display = 'none';
+                els.gameUi.classList.remove('opacity-0');
+                renderMiniGrid();
+                loadScene('start');
+            }, 1000);
+        }
+
+        /* --- MOTOR GRÁFICO --- */
+        function changeBackground(prompt) {
+            // Swap logic: Back layer gets new image, Front fades out
+            els.bgBack.style.backgroundImage = `url('${getUrl(prompt)}')`;
+            els.bgBack.style.opacity = '1';
+            
+            // 1. Set current front image to back layer instantly to bridge the gap
+            const currentImage = els.bgFront.style.backgroundImage;
+            if (currentImage) els.bgBack.style.backgroundImage = currentImage;
+            els.bgBack.classList.add('active');
+            
+            // 2. Hide front temporarily, change its image to the new one
+            els.bgFront.classList.remove('active');
+            
+            setTimeout(() => {
+                els.bgFront.style.backgroundImage = `url('${getUrl(prompt)}')`;
+                // 3. Fade front back in
+                els.bgFront.classList.add('active');
+            }, 100); 
+        }
+
+        /* --- MOTOR DE ESCENA --- */
+        async function loadScene(sceneId) {
+            const data = story[sceneId];
+            
+            // 1. Cutscene Check
+            if (data.cutscene) {
+                await playCutscene(data.cutscene);
+            }
+
+            // 2. Change Background
+            changeBackground(data.bg);
+
+            // 3. Clear UI
+            els.optionsContainer.innerHTML = '';
+            els.endingDisplay.classList.add('hidden');
+            els.storyText.innerHTML = '<span class="cursor"></span>';
+
+            // 4. Process Text
+            const fullText = data.text.replace(/{NAME}/g, playerName);
+
+            // 5. Typewriter Effect
+            typeWriter(fullText, () => {
+                // 6. Show Options or Ending AFTER typing finishes
+                if (data.ending) {
+                    handleEnding(data);
+                } else {
+                    showOptions(data.options);
+                }
+            });
+        }
+
+        function typeWriter(text, callback) {
+            let i = 0;
+            const speed = 30; // ms per char
+            
+            if (typingInterval) clearInterval(typingInterval);
+            
+            // Clean slate
+            els.storyText.innerHTML = ''; 
+            
+            typingInterval = setInterval(() => {
+                if (i < text.length) {
+                    els.storyText.innerHTML = text.substring(0, i + 1) + '<span class="cursor"></span>';
+                    i++;
+                } else {
+                    clearInterval(typingInterval);
+                    els.storyText.innerHTML = text; // Remove cursor
+                    if (callback) callback();
+                }
+            }, speed);
+        }
+
+        function playCutscene(text) {
+            return new Promise(resolve => {
+                els.cutsceneText.innerHTML = text.replace(/\n/g, '<br/>');
+                els.cutsceneOverlay.classList.add('playing');
+                
+                setTimeout(() => {
+                    els.cutsceneText.classList.add('visible');
+                }, 500);
+
+                // Duration depends on text length
+                const duration = Math.max(3000, text.length * 80);
+
+                setTimeout(() => {
+                    els.cutsceneText.classList.remove('visible');
+                    els.cutsceneOverlay.style.opacity = '0'; // Manual fade out
+                    setTimeout(() => {
+                        els.cutsceneOverlay.classList.remove('playing');
+                        els.cutsceneOverlay.style.opacity = ''; // Reset
+                        resolve();
+                    }, 1000);
+                }, duration);
+            });
+        }
+
+        function showOptions(options) {
+            options.forEach((opt, index) => {
+                const btn = document.createElement('button');
+                btn.className = "option-btn w-full p-4 text-left text-gray-300 font-serif text-sm md:text-base opacity-0 transform translate-y-4";
+                btn.style.animation = `fadeInUp 0.5s ease forwards ${index * 0.2}s`;
+                btn.innerHTML = `<span class="text-gray-500 mr-2">></span> ${opt.text.replace(/{NAME}/g, playerName)}`;
+                btn.onclick = () => loadScene(opt.next);
+                els.optionsContainer.appendChild(btn);
+            });
+        }
+
+        /* --- MOTOR DE FINALES --- */
+        function handleEnding(data) {
+            unlockEnding(data.id);
+            
+            els.endingDisplay.classList.remove('hidden');
+            els.endingTitle.innerText = data.ending;
+
+            // Restart Button Logic
+            const restartBtn = document.createElement('button');
+            restartBtn.className = "mt-6 px-6 py-3 bg-gray-100/10 hover:bg-gray-100/20 text-white text-xs uppercase tracking-widest transition-all rounded w-full md:w-auto";
+            restartBtn.innerText = "Reiniciar Simulación";
+            restartBtn.onclick = () => {
+                // Fade out effect
+                els.gameUi.style.opacity = '0';
+                setTimeout(() => {
+                    loadScene('start');
+                    els.gameUi.style.opacity = '1';
+                }, 1000);
+            };
+            
+            els.optionsContainer.appendChild(restartBtn);
+
+            // If it's the specific "Bandages" loop ending that continues
+            if (data.options && data.options.length > 0) {
+                 els.optionsContainer.innerHTML = ''; 
+                 showOptions(data.options);
+            }
+        }
+
+        /* --- SISTEMA DE LOGROS / GALERÍA --- */
+        function unlockEnding(id) {
+            if (!unlockedEndings.includes(id)) {
+                unlockedEndings.push(id);
+                localStorage.setItem('ecos_unlocked_endings', JSON.stringify(unlockedEndings));
+                renderMiniGrid();
+            }
+        }
+
+        function toggleGallery() {
+            const isHidden = els.galleryModal.classList.contains('hidden');
+            if (isHidden) {
+                renderFullGallery();
+                els.galleryModal.classList.remove('hidden');
+            } else {
+                els.galleryModal.classList.add('hidden');
+            }
+        }
+
+        function renderMiniGrid() {
+            els.miniGrid.innerHTML = '';
+            // 8 total endings
+            for (let i = 1; i <= 8; i++) {
+                const dot = document.createElement('div');
+                dot.className = `w-1 h-1 rounded-full ${unlockedEndings.includes(i) ? 'bg-white box-shadow-glow' : 'bg-gray-700'}`;
+                els.miniGrid.appendChild(dot);
+            }
+        }
+
+        function renderFullGallery() {
+            const allEndings = Object.values(story).filter(s => s.ending);
+            els.endingsGrid.innerHTML = '';
+
+            allEndings.sort((a, b) => a.id - b.id).forEach(end => {
+                const isUnlocked = unlockedEndings.includes(end.id);
+                const card = document.createElement('div');
+                card.className = `ending-badge p-4 border rounded text-center h-32 flex flex-col items-center justify-center ${isUnlocked ? 'unlocked border-gray-500 bg-gray-800/50' : 'border-gray-800 bg-gray-900/20'}`;
+                
+                if (isUnlocked) {
+                    card.innerHTML = `
+                        <span class="text-[10px] text-gray-400 uppercase tracking-widest mb-2">Final ${end.id}</span>
+                        <h4 class="text-sm font-serif text-white italic">${end.ending.split(': ')[1]}</h4>
+                    `;
+                } else {
+                    card.innerHTML = `
+                        <span class="text-[10px] text-gray-700 uppercase tracking-widest mb-2">Final ${end.id}</span>
+                        <div class="w-4 h-4 border-2 border-gray-800 rounded-full"></div>
+                    `;
+                }
+                els.endingsGrid.appendChild(card);
+            });
+        }
+
+        function resetProgress() {
+            if (confirm("¿Borrar memoria y reiniciar?")) {
+                localStorage.removeItem('ecos_unlocked_endings');
+                location.reload();
+            }
+        }
+
+        /* --- ESTILOS DINÁMICOS --- */
+        const styleSheet = document.createElement("style");
+        styleSheet.innerText = `
+            @keyframes fadeInUp {
+                to { opacity: 1; transform: translateY(0); }
+            }
+            .box-shadow-glow { box-shadow: 0 0 5px white; }
+        `;
+        document.head.appendChild(styleSheet);
+
+    </script>
+</body>
+</html>
